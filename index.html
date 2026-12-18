@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Malphite R Dodge Challenge - LoL Reaction Game</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-wrapper">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Top Score / Stats Bar -->
+    <div id="top-hud">
+      <div class="stat-pill">
+        <span class="stat-label">STREAK</span>
+        <span id="stat-streak" class="stat-value">0</span>
+      </div>
+      <div class="stat-pill">
+        <span class="stat-label">BEST</span>
+        <span id="stat-best" class="stat-value">-- ms</span>
+      </div>
+      <div class="stat-pill">
+        <span class="stat-label">LAST</span>
+        <span id="stat-last" class="stat-value">-- ms</span>
+      </div>
+      <button id="mute-btn" class="hud-icon-btn" title="サウンド ON/OFF">🔊</button>
+    </div>
+
+    <!-- Bottom LoL-style HUD -->
+    <div id="bottom-hud">
+      <div class="champion-portrait" title="Ashe">
+        <div class="portrait-art ashe-portrait">
+          <div class="ashe-hood"></div>
+          <div class="ashe-bow-icon"></div>
+        </div>
+        <span class="champ-level">11</span>
+      </div>
+
+      <div class="hud-center">
+        <div class="skill-bar">
+          <div class="skill-slot passive">
+            <span class="skill-key">P</span>
+            <span class="skill-name">Frost</span>
+          </div>
+          <div class="skill-slot">
+            <span class="skill-key">Q</span>
+            <span class="skill-name">Focus</span>
+          </div>
+          <div class="skill-slot">
+            <span class="skill-key">W</span>
+            <span class="skill-name">Volley</span>
+          </div>
+          <div class="skill-slot">
+            <span class="skill-key">E</span>
+            <span class="skill-name">Hawk</span>
+          </div>
+          <div class="skill-slot ultimate">
+            <span class="skill-key">R</span>
+            <span class="skill-name">Arrow</span>
+          </div>
+
+          <div class="summoner-divider"></div>
+
+          <button id="btn-flash-d" class="skill-slot summoner flash-slot" title="Flash (D)">
+            <div class="flash-icon">⚡</div>
+            <span class="skill-key">D</span>
+            <div class="cd-overlay" id="cd-d"></div>
+          </button>
+          <button id="btn-flash-f" class="skill-slot summoner flash-slot" title="Flash (F)">
+            <div class="flash-icon">⚡</div>
+            <span class="skill-key">F</span>
+            <div class="cd-overlay" id="cd-f"></div>
+          </button>
+        </div>
+
+        <div class="resource-bars">
+          <div class="bar-track hp-track">
+            <div id="hud-hp-fill" class="bar-fill hp-fill" style="width: 100%"></div>
+            <span id="hud-hp-text" class="bar-text">1340 / 1340</span>
+          </div>
+          <div class="bar-track mp-track">
+            <div id="hud-mp-fill" class="bar-fill mp-fill" style="width: 85%"></div>
+            <span id="hud-mp-text" class="bar-text">680 / 800</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center Start / Result Overlay -->
+    <div id="overlay" class="overlay visible">
+      <div class="overlay-card">
+        <div id="overlay-badge" class="overlay-badge">SUMMONER'S RIFT • MID LANE</div>
+        <h1 id="overlay-title">MALPHITE R<br />DODGE CHALLENGE</h1>
+        <p id="overlay-desc">
+          ゲーム開始から <strong>5秒以内</strong> のランダムなタイミングで<br />
+          マルファイトがあなた（アッシュ）に向かって <strong>R（アンストッパブル・フォース）</strong> を撃ってきます。<br />
+          着弾する瞬間に <kbd>F</kbd> または <kbd>D</kbd> キーを押してフラッシュで回避せよ！
+        </p>
+
+        <div id="reaction-display" class="reaction-display hidden">
+          <span class="reaction-label">REACTION TIME</span>
+          <span id="reaction-ms" class="reaction-ms">0 ms</span>
+        </div>
+
+        <div id="joke-quote" class="joke-quote hidden"></div>
+
+        <div class="difficulty-row">
+          <span class="diff-label">難易度:</span>
+          <button class="diff-btn" data-diff="normal">Normal</button>
+          <button class="diff-btn active" data-diff="ranked">Ranked (標準)</button>
+          <button class="diff-btn" data-diff="challenger">Challenger</button>
+        </div>
+
+        <button id="start-btn" class="primary-btn">
+          CHALLENGE START <span class="btn-hint">[SPACE]</span>
+        </button>
+
+        <p class="sub-hint">
+          💡 マウスカーソル方向にフラッシュします（動かさない場合は自動で安全方向へ回避）
+        </p>
+      </div>
+    </div>
+
+    <!-- Live Status Toast during round -->
+    <div id="status-banner" class="status-banner hidden">
+      <span id="status-text">マルファイトがこちらを見ている…</span>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
