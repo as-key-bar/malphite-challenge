@@ -45,6 +45,7 @@
   const DEFAULT_API_URL = '';
   const STORAGE_API_KEY = 'malphite_api_url';
   const STORAGE_NAME_KEY = 'malphite_player_name';
+  const STORAGE_AUTO_SUBMIT_KEY = 'malphite_auto_submit';
   const STORAGE_LOCAL_LB_KEY = 'malphite_local_leaderboard';
 
   const btnFlashD = document.getElementById('btn-flash-d');
@@ -98,6 +99,9 @@
   let activeSubmittableStreak = 0;
   let activeSubmittableBestMs = null;
   let activeLbDifficulty = 'all';
+  let activeRun = null;
+  let completedRun = null;
+  let activeSubmittableRun = null;
   let bestMs = null;
   let lastMs = null;
   let muted = false;
@@ -587,6 +591,10 @@
     ensureAudio();
     resetRound();
 
+    if (streak === 0 || !activeRun || activeRun.difficulty !== difficulty) {
+      beginServerRun(difficulty);
+    }
+
     overlay.classList.remove('visible');
     statusBanner.classList.remove('hidden');
     statusText.textContent = 'マルファイトがこちらを睨んでいる… (F / D でフラッシュ待機)';
@@ -662,6 +670,8 @@
       statusText.textContent = 'あっ！！まだRを撃っていません！';
       completedRunStreak = streak;
       completedRunBestMs = runBestMs;
+      completedRun = activeRun;
+      activeRun = null;
       streak = 0;
       runBestMs = null;
       statStreakEl.textContent = streak;
@@ -809,6 +819,8 @@
 
       completedRunStreak = streak;
       completedRunBestMs = runBestMs;
+      completedRun = activeRun;
+      activeRun = null;
       streak = 0;
       runBestMs = null;
       statStreakEl.textContent = streak;
@@ -828,6 +840,8 @@
         bestMs = lastMs;
         statBestEl.textContent = `${bestMs} ms`;
       }
+
+      reportRoundClearToServer(lastMs);
 
       statusText.textContent = `DODGED! (${lastMs ?? '--'} ms)`;
       setTimeout(() => {
@@ -883,6 +897,7 @@
     // Show score submission form when the player achieved at least 1 dodge
     activeSubmittableStreak = outcome.type === 'win' ? streak : completedRunStreak;
     activeSubmittableBestMs = outcome.type === 'win' ? runBestMs : completedRunBestMs;
+    activeSubmittableRun = outcome.type === 'win' ? activeRun : completedRun;
 
     submitFeedbackEl.classList.add('hidden');
     submitFeedbackEl.classList.remove('error');
@@ -890,11 +905,17 @@
 
     if (activeSubmittableStreak >= 1) {
       submitStreakCountEl.textContent = activeSubmittableStreak;
-      const savedName = localStorage.getItem(STORAGE_NAME_KEY);
+      const savedName = (localStorage.getItem(STORAGE_NAME_KEY) || '').trim();
       if (savedName && !playerNameInput.value) {
         playerNameInput.value = savedName;
       }
       submitScoreBox.classList.remove('hidden');
+
+      const isFail = outcome.type === 'lose' || outcome.type === 'early';
+      const autoSubmitEnabled = localStorage.getItem(STORAGE_AUTO_SUBMIT_KEY) === '1';
+      if (isFail && autoSubmitEnabled && playerNameInput.value.trim()) {
+        submitCurrentScore({ isAuto: true });
+      }
     } else {
       submitScoreBox.classList.add('hidden');
     }
@@ -1423,7 +1444,91 @@
     renderLeaderboardRows(sortLeaderboardEntries(local).slice(0, 20));
   }
 
-  async function submitCurrentScore() {
+  async function hmacSha256Hex(keyString, message) {
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error('Web Crypto API is unavailable');
+    }
+    const enc = new TextEncoder();
+    const key = await window.crypto.subtle.importKey(
+      'raw',
+      enc.encode(keyString),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const sigBuf = await window.crypto.subtle.sign('HMAC', key, enc.encode(message));
+    return Array.from(new Uint8Array(sigBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  function beginServerRun(diff) {
+    const baseUrl = getApiBaseUrl();
+    if (baseUrl === null) {
+      activeRun = null;
+      return;
+    }
+
+    const runObj = {
+      runId: null,
+      sessionKey: null,
+      difficulty: diff,
+      seq: 0,
+      pendingPromise: null,
+    };
+    activeRun = runObj;
+
+    runObj.pendingPromise = fetch(`${baseUrl}/api/run/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ difficulty: diff }),
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Run start failed'))))
+      .then((data) => {
+        runObj.runId = data.runId;
+        runObj.sessionKey = data.sessionKey;
+      })
+      .catch(() => {
+        // Network offline or server unreachable; fallback will apply on submit
+        if (activeRun === runObj) activeRun = null;
+      });
+  }
+
+  function reportRoundClearToServer(reactionMs) {
+    const runObj = activeRun;
+    const baseUrl = getApiBaseUrl();
+    if (!runObj || baseUrl === null) return;
+
+    const ms = Math.max(40, Math.min(2500, Math.round(reactionMs || 250)));
+    const prev = runObj.pendingPromise || Promise.resolve();
+
+    runObj.pendingPromise = prev
+      .then(async () => {
+        if (!runObj.runId || !runObj.sessionKey) return;
+        const nextSeq = runObj.seq + 1;
+        const sig = await hmacSha256Hex(
+          runObj.sessionKey,
+          `${runObj.runId}:clear:${nextSeq}:${ms}`
+        );
+        const res = await fetch(`${baseUrl}/api/run/clear`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            runId: runObj.runId,
+            seq: nextSeq,
+            reactionMs: ms,
+            sig,
+          }),
+        });
+        if (res.ok) {
+          runObj.seq = nextSeq;
+        }
+      })
+      .catch(() => {});
+  }
+
+  async function submitCurrentScore(options = {}) {
+    const isAuto = Boolean(options && options.isAuto);
     const name = playerNameInput.value.trim();
     if (!name) {
       submitFeedbackEl.textContent = 'サモナー名を入力してください。';
@@ -1433,9 +1538,12 @@
     if (activeSubmittableStreak < 1) return;
 
     localStorage.setItem(STORAGE_NAME_KEY, name);
+    localStorage.setItem(STORAGE_AUTO_SUBMIT_KEY, '1');
     submitScoreBtn.disabled = true;
     submitFeedbackEl.className = 'submit-feedback';
-    submitFeedbackEl.textContent = '登録中…';
+    submitFeedbackEl.textContent = isAuto
+      ? `🔄 「${name}」の記録（${activeSubmittableStreak}連続）を自動登録中…`
+      : '登録中…';
 
     const payload = {
       name,
@@ -1445,19 +1553,45 @@
     };
 
     const baseUrl = getApiBaseUrl();
+    const runObj = activeSubmittableRun;
     if (baseUrl !== null) {
       try {
+        if (runObj && runObj.pendingPromise) {
+          await runObj.pendingPromise;
+        }
+        if (!runObj || !runObj.runId || !runObj.sessionKey) {
+          throw new Error('サーバーの検証セッションが見つかりません（ページを再読み込みしてください）。');
+        }
+
+        const sig = await hmacSha256Hex(runObj.sessionKey, `${runObj.runId}:submit:${name}`);
         const res = await fetch(`${baseUrl}/api/leaderboard`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            runId: runObj.runId,
+            name,
+            sig,
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || '登録に失敗しました');
 
-        submitFeedbackEl.textContent = data.isNewRecord
-          ? `✅ 登録完了！（現在の順位: ${data.rank ?? '-'}位）`
-          : `✅ 過去の最高記録（${data.entry.streak}連続）が上回っているため維持されました！`;
+        // Run token is consumed; reset so next round starts a fresh run
+        if (activeRun === runObj) {
+          activeRun = null;
+          streak = 0;
+          runBestMs = null;
+          statStreakEl.textContent = '0';
+        }
+        activeSubmittableRun = null;
+
+        if (data.isNewRecord) {
+          submitFeedbackEl.textContent = isAuto
+            ? `✅ 自動登録完了！（現在の順位: ${data.rank ?? '-'}位）`
+            : `✅ 登録完了！（現在の順位: ${data.rank ?? '-'}位）`;
+        } else {
+          submitFeedbackEl.textContent = `✅ 過去の最高記録（${data.entry.streak}連続）が上回っているため維持されました！`;
+        }
         return;
       } catch (err) {
         if (err.message && err.message !== 'Failed to fetch') {
@@ -1475,15 +1609,25 @@
       (e) => e.name.toLowerCase() === name.toLowerCase() && e.difficulty === difficulty
     );
     const now = new Date().toISOString();
+    let localNewRecord = true;
     if (idx !== -1) {
-      if (payload.streak > local[idx].streak) {
+      const prev = local[idx];
+      const prevMs = typeof prev.bestReactionMs === 'number' ? prev.bestReactionMs : Number.MAX_SAFE_INTEGER;
+      const newMs = typeof payload.bestReactionMs === 'number' ? payload.bestReactionMs : Number.MAX_SAFE_INTEGER;
+      if (payload.streak > prev.streak || (payload.streak === prev.streak && newMs < prevMs)) {
         local[idx] = { ...payload, updatedAt: now };
+      } else {
+        localNewRecord = false;
       }
     } else {
       local.push({ ...payload, updatedAt: now });
     }
     writeLocalLeaderboard(sortLeaderboardEntries(local));
-    submitFeedbackEl.textContent = '💾 ローカルランキングに保存しました（バックエンド未接続）';
+    submitFeedbackEl.textContent = localNewRecord
+      ? isAuto
+        ? '💾 ローカルランキングに最高記録を自動保存しました'
+        : '💾 ローカルランキングに保存しました（バックエンド未接続）'
+      : `💾 ローカルの最高記録（${local[idx].streak}連続）が維持されました`;
   }
 
   function openLeaderboard(initialDiff) {
@@ -1532,7 +1676,7 @@
   btnFlashD.addEventListener('click', triggerFlash);
   btnFlashF.addEventListener('click', triggerFlash);
   startBtn.addEventListener('click', startRound);
-  submitScoreBtn.addEventListener('click', submitCurrentScore);
+  submitScoreBtn.addEventListener('click', () => submitCurrentScore({ isAuto: false }));
   rankingBtn.addEventListener('click', () => openLeaderboard(difficulty));
   overlayRankingBtn.addEventListener('click', () => openLeaderboard(difficulty));
   refreshLeaderboardBtn.addEventListener('click', () => fetchLeaderboard(activeLbDifficulty));

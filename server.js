@@ -1,6 +1,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -10,6 +11,9 @@ const DB_FILE = path.join(DATA_DIR, 'leaderboard.json');
 
 const VALID_DIFFICULTIES = new Set(['normal', 'ranked', 'challenger']);
 const MAX_ENTRIES = 200;
+const MAX_ACTIVE_RUNS = 5000;
+const RUN_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const MIN_ROUND_INTERVAL_MS = 750; // 900ms min ult delay minus network jitter tolerance
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -20,6 +24,10 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
+
+// In-memory run sessions & rate-limit buckets
+const activeRuns = new Map();
+const rateBuckets = new Map();
 
 function ensureStorage() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -58,6 +66,65 @@ function sendJson(res, statusCode, payload) {
   setCorsHeaders(res);
   res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(payload));
+}
+
+function getClientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    return xff.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function checkRateLimit(key, maxRequests, windowMs) {
+  const now = Date.now();
+  const bucket = rateBuckets.get(key);
+  if (!bucket || now - bucket.windowStart > windowMs) {
+    rateBuckets.set(key, { windowStart: now, count: 1 });
+    return true;
+  }
+  if (bucket.count >= maxRequests) {
+    return false;
+  }
+  bucket.count += 1;
+  return true;
+}
+
+function cleanupExpiredRuns() {
+  const now = Date.now();
+  for (const [id, run] of activeRuns.entries()) {
+    if (now - run.lastEventAt > RUN_TTL_MS || (run.finished && now - run.lastEventAt > 60_000)) {
+      activeRuns.delete(id);
+    }
+  }
+  if (activeRuns.size > MAX_ACTIVE_RUNS) {
+    const overflow = activeRuns.size - MAX_ACTIVE_RUNS;
+    let deleted = 0;
+    for (const id of activeRuns.keys()) {
+      activeRuns.delete(id);
+      deleted += 1;
+      if (deleted >= overflow) break;
+    }
+  }
+}
+
+function hmacSha256Hex(key, message) {
+  return crypto.createHmac('sha256', key).update(message).digest('hex');
+}
+
+function safeHexEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  if (a.length !== b.length || a.length === 0) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeName(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 20);
 }
 
 function parseJsonBody(req) {
@@ -99,6 +166,8 @@ async function handleApi(req, res, urlObj) {
     return;
   }
 
+  const clientIp = getClientIp(req);
+
   if (urlObj.pathname === '/api/health' && req.method === 'GET') {
     sendJson(res, 200, { ok: true, timestamp: new Date().toISOString() });
     return;
@@ -119,7 +188,13 @@ async function handleApi(req, res, urlObj) {
     return;
   }
 
-  if (urlObj.pathname === '/api/leaderboard' && req.method === 'POST') {
+  // Start a server-verified run session
+  if (urlObj.pathname === '/api/run/start' && req.method === 'POST') {
+    if (!checkRateLimit(`start:${clientIp}`, 30, 60_000)) {
+      sendJson(res, 429, { error: 'リクエストが多すぎます。少し待ってから再試行してください。' });
+      return;
+    }
+
     let payload;
     try {
       payload = await parseJsonBody(req);
@@ -128,31 +203,146 @@ async function handleApi(req, res, urlObj) {
       return;
     }
 
-    const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
-    const name = rawName.slice(0, 20);
-    const streak = Number(payload.streak);
     const difficulty = VALID_DIFFICULTIES.has(payload.difficulty) ? payload.difficulty : 'ranked';
-    const bestReactionMs =
-      typeof payload.bestReactionMs === 'number' &&
-      Number.isFinite(payload.bestReactionMs) &&
-      payload.bestReactionMs > 0 &&
-      payload.bestReactionMs < 10000
-        ? Math.round(payload.bestReactionMs)
-        : null;
+    cleanupExpiredRuns();
+
+    const runId = crypto.randomUUID();
+    const sessionKey = crypto.randomBytes(32).toString('hex');
+    const now = Date.now();
+
+    activeRuns.set(runId, {
+      runId,
+      sessionKey,
+      difficulty,
+      startedAt: now,
+      lastEventAt: now,
+      verifiedStreak: 0,
+      verifiedBestMs: null,
+      seq: 0,
+      finished: false,
+    });
+
+    sendJson(res, 200, { runId, sessionKey, difficulty });
+    return;
+  }
+
+  // Verify and record a single cleared round within a run
+  if (urlObj.pathname === '/api/run/clear' && req.method === 'POST') {
+    if (!checkRateLimit(`clear:${clientIp}`, 45, 60_000)) {
+      sendJson(res, 429, { error: 'リクエストが多すぎます。' });
+      return;
+    }
+
+    let payload;
+    try {
+      payload = await parseJsonBody(req);
+    } catch (err) {
+      sendJson(res, 400, { error: err.message });
+      return;
+    }
+
+    const runId = typeof payload.runId === 'string' ? payload.runId : '';
+    const seq = Number(payload.seq);
+    const reactionMs = Number(payload.reactionMs);
+    const sig = typeof payload.sig === 'string' ? payload.sig : '';
+
+    const run = activeRuns.get(runId);
+    if (!run || run.finished) {
+      sendJson(res, 403, { error: '無効または終了済みのランセッションです。' });
+      return;
+    }
+
+    if (!Number.isInteger(seq) || seq !== run.seq + 1) {
+      sendJson(res, 400, { error: '不正なラウンドシーケンスです。' });
+      return;
+    }
+
+    if (!Number.isInteger(reactionMs) || reactionMs < 40 || reactionMs > 2500) {
+      sendJson(res, 400, { error: '反応時間が許容範囲外です。' });
+      return;
+    }
+
+    const expectedSig = hmacSha256Hex(run.sessionKey, `${runId}:clear:${seq}:${reactionMs}`);
+    if (!safeHexEqual(sig, expectedSig)) {
+      sendJson(res, 403, { error: '署名検証に失敗しました（改ざん検知）。' });
+      return;
+    }
+
+    const now = Date.now();
+    if (now - run.lastEventAt < MIN_ROUND_INTERVAL_MS) {
+      sendJson(res, 400, { error: 'クリア間隔が短すぎます。' });
+      return;
+    }
+
+    run.seq = seq;
+    run.verifiedStreak += 1;
+    run.lastEventAt = now;
+    if (run.verifiedBestMs === null || reactionMs < run.verifiedBestMs) {
+      run.verifiedBestMs = reactionMs;
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      verifiedStreak: run.verifiedStreak,
+      verifiedBestMs: run.verifiedBestMs,
+    });
+    return;
+  }
+
+  // Submit verified run to leaderboard (client-supplied streak is ignored)
+  if (urlObj.pathname === '/api/leaderboard' && req.method === 'POST') {
+    if (!checkRateLimit(`submit:${clientIp}`, 12, 60_000)) {
+      sendJson(res, 429, { error: '登録リクエストが多すぎます。少し待ってから再試行してください。' });
+      return;
+    }
+
+    let payload;
+    try {
+      payload = await parseJsonBody(req);
+    } catch (err) {
+      sendJson(res, 400, { error: err.message });
+      return;
+    }
+
+    const runId = typeof payload.runId === 'string' ? payload.runId : '';
+    const name = sanitizeName(payload.name);
+    const sig = typeof payload.sig === 'string' ? payload.sig : '';
 
     if (!name) {
       sendJson(res, 400, { error: 'サモナー名を入力してください。' });
       return;
     }
-    if (!Number.isInteger(streak) || streak < 1 || streak > 9999) {
-      sendJson(res, 400, { error: '連続クリア数は1以上の整数である必要があります。' });
+
+    const run = activeRuns.get(runId);
+    if (!run) {
+      sendJson(res, 403, { error: '正規のゲームセッションが確認できませんでした。' });
+      return;
+    }
+    if (run.finished) {
+      sendJson(res, 403, { error: 'この記録はすでに登録済みです（リプレイ防止）。' });
+      return;
+    }
+    if (run.verifiedStreak < 1) {
+      sendJson(res, 400, { error: '検証済みの連続クリア数が1未満のため登録できません。' });
       return;
     }
 
-    const entries = readLeaderboard();
-    const now = new Date().toISOString();
+    const expectedSig = hmacSha256Hex(run.sessionKey, `${runId}:submit:${name}`);
+    if (!safeHexEqual(sig, expectedSig)) {
+      sendJson(res, 403, { error: '署名検証に失敗しました（パケット改ざん検知）。' });
+      return;
+    }
 
-    // Update existing record for same summoner name & difficulty if new streak is better (or equal with faster reaction)
+    // Consume run token to prevent replay attacks
+    run.finished = true;
+
+    const streak = run.verifiedStreak;
+    const bestReactionMs = run.verifiedBestMs;
+    const difficulty = run.difficulty;
+
+    const entries = readLeaderboard();
+    const nowIso = new Date().toISOString();
+
     const existingIdx = entries.findIndex(
       (e) => e.name.toLowerCase() === name.toLowerCase() && e.difficulty === difficulty
     );
@@ -171,7 +361,7 @@ async function handleApi(req, res, urlObj) {
           streak,
           bestReactionMs: bestReactionMs ?? prev.bestReactionMs,
           difficulty,
-          updatedAt: now,
+          updatedAt: nowIso,
         };
         entries[existingIdx] = savedEntry;
       } else {
@@ -184,7 +374,7 @@ async function handleApi(req, res, urlObj) {
         streak,
         bestReactionMs,
         difficulty,
-        updatedAt: now,
+        updatedAt: nowIso,
       };
       entries.push(savedEntry);
     }
