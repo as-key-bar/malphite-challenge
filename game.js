@@ -22,6 +22,7 @@
   const statBestEl = document.getElementById('stat-best');
   const statLastEl = document.getElementById('stat-last');
   const rankingBtn = document.getElementById('ranking-btn');
+  const overlayRankingBtn = document.getElementById('overlay-ranking-btn');
   const muteBtn = document.getElementById('mute-btn');
 
   const submitScoreBox = document.getElementById('submit-score-box');
@@ -31,6 +32,7 @@
   const submitFeedbackEl = document.getElementById('submit-feedback');
 
   const leaderboardModal = document.getElementById('leaderboard-modal');
+  const refreshLeaderboardBtn = document.getElementById('refresh-leaderboard-btn');
   const closeLeaderboardBtn = document.getElementById('close-leaderboard-btn');
   const backendStatusEl = document.getElementById('backend-status');
   const lbTabs = document.querySelectorAll('.lb-tab');
@@ -1484,7 +1486,13 @@
     submitFeedbackEl.textContent = '💾 ローカルランキングに保存しました（バックエンド未接続）';
   }
 
-  function openLeaderboard() {
+  function openLeaderboard(initialDiff) {
+    if (typeof initialDiff === 'string') {
+      activeLbDifficulty = initialDiff;
+      lbTabs.forEach((t) => {
+        t.classList.toggle('active', t.dataset.lbDiff === activeLbDifficulty);
+      });
+    }
     apiUrlInput.value = localStorage.getItem(STORAGE_API_KEY) || '';
     leaderboardModal.classList.add('visible');
     fetchLeaderboard(activeLbDifficulty);
@@ -1525,7 +1533,9 @@
   btnFlashF.addEventListener('click', triggerFlash);
   startBtn.addEventListener('click', startRound);
   submitScoreBtn.addEventListener('click', submitCurrentScore);
-  rankingBtn.addEventListener('click', openLeaderboard);
+  rankingBtn.addEventListener('click', () => openLeaderboard(difficulty));
+  overlayRankingBtn.addEventListener('click', () => openLeaderboard(difficulty));
+  refreshLeaderboardBtn.addEventListener('click', () => fetchLeaderboard(activeLbDifficulty));
   closeLeaderboardBtn.addEventListener('click', closeLeaderboard);
   leaderboardModal.addEventListener('click', (e) => {
     if (e.target === leaderboardModal) closeLeaderboard();

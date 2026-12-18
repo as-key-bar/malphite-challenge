@@ -77,9 +77,23 @@ html, body {
   transition: border-color 0.15s, transform 0.1s;
 }
 
-.hud-icon-btn:hover {
+.hud-icon-btn:hover,
+.hud-text-btn:hover {
   border-color: #c8aa6e;
-  transform: scale(1.05);
+  transform: scale(1.03);
+}
+
+.hud-text-btn {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid #785a28;
+  background: rgba(10, 16, 24, 0.85);
+  color: #f0e6d2;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.1s;
 }
 
 /* Bottom LoL-style HUD */
@@ -507,6 +521,26 @@ kbd {
   transform: scale(0.98);
 }
 
+.outline-btn {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  border: 1px solid #785a28;
+  background: rgba(16, 26, 38, 0.75);
+  color: #c8aa6e;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.outline-btn:hover {
+  border-color: #c8aa6e;
+  background: rgba(31, 46, 66, 0.9);
+  color: #f0e6d2;
+}
+
 .btn-hint {
   font-size: 12px;
   color: #8cc4df;
@@ -605,12 +639,21 @@ kbd {
 }
 
 /* Leaderboard Modal */
+#leaderboard-modal {
+  z-index: 40;
+}
+
 .leaderboard-card {
   width: min(560px, 94vw);
   text-align: left;
   max-height: 88vh;
   display: flex;
   flex-direction: column;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 6px;
 }
 
 .modal-header {

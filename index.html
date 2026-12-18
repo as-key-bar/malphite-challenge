@@ -24,7 +24,7 @@
         <span class="stat-label">LAST</span>
         <span id="stat-last" class="stat-value">-- ms</span>
       </div>
-      <button id="ranking-btn" class="hud-icon-btn ranking-btn" title="連続クリアランキング">🏆</button>
+      <button id="ranking-btn" class="hud-text-btn" title="連続クリアランキング">🏆 ランキング</button>
       <button id="mute-btn" class="hud-icon-btn" title="サウンド ON/OFF">🔊</button>
     </div>
 
@@ -135,6 +135,10 @@
           CHALLENGE START <span class="btn-hint">[SPACE]</span>
         </button>
 
+        <button id="overlay-ranking-btn" class="outline-btn">
+          🏆 ランキング一覧を見る
+        </button>
+
         <p class="sub-hint">
           💡 マウスカーソル方向にフラッシュします（動かさない場合は自動で安全方向へ回避）
         </p>
@@ -154,15 +158,18 @@
             <div class="overlay-badge">LEADERBOARD • STREAK</div>
             <h2 class="modal-title">連続クリア数ランキング</h2>
           </div>
-          <button id="close-leaderboard-btn" class="close-btn" title="閉じる">✕</button>
+          <div class="modal-actions">
+            <button id="refresh-leaderboard-btn" class="close-btn" title="最新データに更新">🔄</button>
+            <button id="close-leaderboard-btn" class="close-btn" title="閉じる">✕</button>
+          </div>
         </div>
 
         <div id="backend-status" class="backend-status">接続確認中…</div>
 
         <div class="lb-tabs">
           <button class="lb-tab active" data-lb-diff="all">すべて</button>
-          <button class="lb-tab" data-lb-diff="ranked">Ranked</button>
           <button class="lb-tab" data-lb-diff="normal">Normal</button>
+          <button class="lb-tab" data-lb-diff="ranked">Ranked</button>
           <button class="lb-tab" data-lb-diff="challenger">Challenger</button>
         </div>
 
