@@ -21,7 +21,29 @@
   const statStreakEl = document.getElementById('stat-streak');
   const statBestEl = document.getElementById('stat-best');
   const statLastEl = document.getElementById('stat-last');
+  const rankingBtn = document.getElementById('ranking-btn');
   const muteBtn = document.getElementById('mute-btn');
+
+  const submitScoreBox = document.getElementById('submit-score-box');
+  const submitStreakCountEl = document.getElementById('submit-streak-count');
+  const playerNameInput = document.getElementById('player-name-input');
+  const submitScoreBtn = document.getElementById('submit-score-btn');
+  const submitFeedbackEl = document.getElementById('submit-feedback');
+
+  const leaderboardModal = document.getElementById('leaderboard-modal');
+  const closeLeaderboardBtn = document.getElementById('close-leaderboard-btn');
+  const backendStatusEl = document.getElementById('backend-status');
+  const lbTabs = document.querySelectorAll('.lb-tab');
+  const lbTbody = document.getElementById('lb-tbody');
+  const apiUrlInput = document.getElementById('api-url-input');
+  const saveApiUrlBtn = document.getElementById('save-api-url-btn');
+
+  // Set your deployed backend URL here when hosting frontend on GitHub Pages
+  // e.g. 'https://malphite-challenge-api.onrender.com'
+  const DEFAULT_API_URL = '';
+  const STORAGE_API_KEY = 'malphite_api_url';
+  const STORAGE_NAME_KEY = 'malphite_player_name';
+  const STORAGE_LOCAL_LB_KEY = 'malphite_local_leaderboard';
 
   const btnFlashD = document.getElementById('btn-flash-d');
   const btnFlashF = document.getElementById('btn-flash-f');
@@ -68,6 +90,12 @@
 
   let difficulty = 'ranked';
   let streak = 0;
+  let runBestMs = null;
+  let completedRunStreak = 0;
+  let completedRunBestMs = null;
+  let activeSubmittableStreak = 0;
+  let activeSubmittableBestMs = null;
+  let activeLbDifficulty = 'all';
   let bestMs = null;
   let lastMs = null;
   let muted = false;
@@ -630,7 +658,10 @@
     if (gameState === 'waiting') {
       // Early Flash! (Failing by wasting Flash before Malphite casts R)
       statusText.textContent = 'あっ！！まだRを撃っていません！';
+      completedRunStreak = streak;
+      completedRunBestMs = runBestMs;
       streak = 0;
+      runBestMs = null;
       statStreakEl.textContent = streak;
 
       setTimeout(() => {
@@ -774,7 +805,10 @@
       updateHpHud(0, ashe.maxHp);
       playSound('slain');
 
+      completedRunStreak = streak;
+      completedRunBestMs = runBestMs;
       streak = 0;
+      runBestMs = null;
       statStreakEl.textContent = streak;
       statusText.textContent = '直撃！ノックアップされて倒された…';
 
@@ -785,6 +819,9 @@
       streak += 1;
       statStreakEl.textContent = streak;
 
+      if (lastMs !== null && (runBestMs === null || lastMs < runBestMs)) {
+        runBestMs = lastMs;
+      }
       if (lastMs !== null && (bestMs === null || lastMs < bestMs)) {
         bestMs = lastMs;
         statBestEl.textContent = `${bestMs} ms`;
@@ -839,6 +876,25 @@
         'マルファイトがRを撃つ前にフラッシュを使ってしまいました！';
       jokeQuoteEl.textContent = EARLY_JOKES[Math.floor(Math.random() * EARLY_JOKES.length)];
       startBtn.innerHTML = 'RETRY <span class="btn-hint">[SPACE]</span>';
+    }
+
+    // Show score submission form when the player achieved at least 1 dodge
+    activeSubmittableStreak = outcome.type === 'win' ? streak : completedRunStreak;
+    activeSubmittableBestMs = outcome.type === 'win' ? runBestMs : completedRunBestMs;
+
+    submitFeedbackEl.classList.add('hidden');
+    submitFeedbackEl.classList.remove('error');
+    submitScoreBtn.disabled = false;
+
+    if (activeSubmittableStreak >= 1) {
+      submitStreakCountEl.textContent = activeSubmittableStreak;
+      const savedName = localStorage.getItem(STORAGE_NAME_KEY);
+      if (savedName && !playerNameInput.value) {
+        playerNameInput.value = savedName;
+      }
+      submitScoreBox.classList.remove('hidden');
+    } else {
+      submitScoreBox.classList.add('hidden');
     }
   }
 
@@ -1269,8 +1325,184 @@
     ctx.restore();
   }
 
+  // Leaderboard API helpers
+  function getApiBaseUrl() {
+    const custom = (localStorage.getItem(STORAGE_API_KEY) || '').trim().replace(/\/+$/, '');
+    if (custom) return custom;
+    if (DEFAULT_API_URL) return DEFAULT_API_URL.replace(/\/+$/, '');
+    if (window.location.protocol === 'file:' || window.location.hostname.endsWith('github.io')) {
+      return null;
+    }
+    return '';
+  }
+
+  function readLocalLeaderboard() {
+    try {
+      const raw = localStorage.getItem(STORAGE_LOCAL_LB_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeLocalLeaderboard(entries) {
+    localStorage.setItem(STORAGE_LOCAL_LB_KEY, JSON.stringify(entries.slice(0, 100)));
+  }
+
+  function sortLeaderboardEntries(entries) {
+    return [...entries].sort((a, b) => {
+      if (b.streak !== a.streak) return b.streak - a.streak;
+      const aMs = typeof a.bestReactionMs === 'number' ? a.bestReactionMs : Number.MAX_SAFE_INTEGER;
+      const bMs = typeof b.bestReactionMs === 'number' ? b.bestReactionMs : Number.MAX_SAFE_INTEGER;
+      return aMs - bMs;
+    });
+  }
+
+  function renderLeaderboardRows(entries) {
+    lbTbody.innerHTML = '';
+    if (!entries || entries.length === 0) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 5;
+      td.className = 'lb-empty';
+      td.textContent = 'まだ記録がありません。最初の挑戦者になろう！';
+      tr.appendChild(td);
+      lbTbody.appendChild(tr);
+      return;
+    }
+
+    entries.forEach((entry, idx) => {
+      const tr = document.createElement('tr');
+      const rank = idx + 1;
+
+      const tdRank = document.createElement('td');
+      tdRank.textContent = rank === 1 ? '🥇 1' : rank === 2 ? '🥈 2' : rank === 3 ? '🥉 3' : String(rank);
+      if (rank <= 3) tdRank.className = `lb-rank-${rank}`;
+
+      const tdName = document.createElement('td');
+      tdName.textContent = entry.name;
+
+      const tdStreak = document.createElement('td');
+      tdStreak.textContent = `${entry.streak} 連続`;
+      tdStreak.className = 'lb-streak-val';
+
+      const tdMs = document.createElement('td');
+      tdMs.textContent = typeof entry.bestReactionMs === 'number' ? `${entry.bestReactionMs} ms` : '--';
+
+      const tdDiff = document.createElement('td');
+      tdDiff.textContent = DIFFICULTIES[entry.difficulty]?.label || entry.difficulty;
+
+      tr.append(tdRank, tdName, tdStreak, tdMs, tdDiff);
+      lbTbody.appendChild(tr);
+    });
+  }
+
+  async function fetchLeaderboard(diff = activeLbDifficulty) {
+    const baseUrl = getApiBaseUrl();
+    if (baseUrl !== null) {
+      try {
+        const res = await fetch(`${baseUrl}/api/leaderboard?difficulty=${encodeURIComponent(diff)}&limit=20`);
+        if (!res.ok) throw new Error('API Error');
+        const data = await res.json();
+        backendStatusEl.textContent = '🟢 オンラインランキング接続中（仲間と共有）';
+        renderLeaderboardRows(data.entries || []);
+        return;
+      } catch {
+        // Fallback to local
+      }
+    }
+
+    backendStatusEl.textContent = '🟡 オフラインモード（このブラウザにのみ保存）';
+    let local = readLocalLeaderboard();
+    if (diff !== 'all') {
+      local = local.filter((e) => e.difficulty === diff);
+    }
+    renderLeaderboardRows(sortLeaderboardEntries(local).slice(0, 20));
+  }
+
+  async function submitCurrentScore() {
+    const name = playerNameInput.value.trim();
+    if (!name) {
+      submitFeedbackEl.textContent = 'サモナー名を入力してください。';
+      submitFeedbackEl.className = 'submit-feedback error';
+      return;
+    }
+    if (activeSubmittableStreak < 1) return;
+
+    localStorage.setItem(STORAGE_NAME_KEY, name);
+    submitScoreBtn.disabled = true;
+    submitFeedbackEl.className = 'submit-feedback';
+    submitFeedbackEl.textContent = '登録中…';
+
+    const payload = {
+      name,
+      streak: activeSubmittableStreak,
+      bestReactionMs: activeSubmittableBestMs,
+      difficulty,
+    };
+
+    const baseUrl = getApiBaseUrl();
+    if (baseUrl !== null) {
+      try {
+        const res = await fetch(`${baseUrl}/api/leaderboard`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || '登録に失敗しました');
+
+        submitFeedbackEl.textContent = data.isNewRecord
+          ? `✅ 登録完了！（現在の順位: ${data.rank ?? '-'}位）`
+          : `✅ 過去の最高記録（${data.entry.streak}連続）が上回っているため維持されました！`;
+        return;
+      } catch (err) {
+        if (err.message && err.message !== 'Failed to fetch') {
+          submitFeedbackEl.textContent = err.message;
+          submitFeedbackEl.className = 'submit-feedback error';
+          submitScoreBtn.disabled = false;
+          return;
+        }
+      }
+    }
+
+    // Fallback to localStorage
+    const local = readLocalLeaderboard();
+    const idx = local.findIndex(
+      (e) => e.name.toLowerCase() === name.toLowerCase() && e.difficulty === difficulty
+    );
+    const now = new Date().toISOString();
+    if (idx !== -1) {
+      if (payload.streak > local[idx].streak) {
+        local[idx] = { ...payload, updatedAt: now };
+      }
+    } else {
+      local.push({ ...payload, updatedAt: now });
+    }
+    writeLocalLeaderboard(sortLeaderboardEntries(local));
+    submitFeedbackEl.textContent = '💾 ローカルランキングに保存しました（バックエンド未接続）';
+  }
+
+  function openLeaderboard() {
+    apiUrlInput.value = localStorage.getItem(STORAGE_API_KEY) || '';
+    leaderboardModal.classList.add('visible');
+    fetchLeaderboard(activeLbDifficulty);
+  }
+
+  function closeLeaderboard() {
+    leaderboardModal.classList.remove('visible');
+  }
+
   // Input listeners
   window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+      return;
+    }
+    if (leaderboardModal.classList.contains('visible')) {
+      if (e.key === 'Escape') closeLeaderboard();
+      return;
+    }
     const key = e.key.toLowerCase();
     if (key === 'f' || key === 'd') {
       e.preventDefault();
@@ -1292,6 +1524,31 @@
   btnFlashD.addEventListener('click', triggerFlash);
   btnFlashF.addEventListener('click', triggerFlash);
   startBtn.addEventListener('click', startRound);
+  submitScoreBtn.addEventListener('click', submitCurrentScore);
+  rankingBtn.addEventListener('click', openLeaderboard);
+  closeLeaderboardBtn.addEventListener('click', closeLeaderboard);
+  leaderboardModal.addEventListener('click', (e) => {
+    if (e.target === leaderboardModal) closeLeaderboard();
+  });
+
+  lbTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      lbTabs.forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      activeLbDifficulty = tab.dataset.lbDiff;
+      fetchLeaderboard(activeLbDifficulty);
+    });
+  });
+
+  saveApiUrlBtn.addEventListener('click', () => {
+    const val = apiUrlInput.value.trim().replace(/\/+$/, '');
+    if (val) {
+      localStorage.setItem(STORAGE_API_KEY, val);
+    } else {
+      localStorage.removeItem(STORAGE_API_KEY);
+    }
+    fetchLeaderboard(activeLbDifficulty);
+  });
 
   diffBtns.forEach((btn) => {
     btn.addEventListener('click', () => {

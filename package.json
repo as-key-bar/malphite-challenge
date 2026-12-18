@@ -1,0 +1,12 @@
+{
+  "name": "malphite-r-dodge-challenge",
+  "version": "1.0.0",
+  "description": "LoL Malphite R Dodge Challenge game with streak leaderboard backend",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

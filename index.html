@@ -24,6 +24,7 @@
         <span class="stat-label">LAST</span>
         <span id="stat-last" class="stat-value">-- ms</span>
       </div>
+      <button id="ranking-btn" class="hud-icon-btn ranking-btn" title="連続クリアランキング">🏆</button>
       <button id="mute-btn" class="hud-icon-btn" title="サウンド ON/OFF">🔊</button>
     </div>
 
@@ -105,6 +106,24 @@
 
         <div id="joke-quote" class="joke-quote hidden"></div>
 
+        <!-- Score Submit Box (shown when streak >= 1) -->
+        <div id="submit-score-box" class="submit-score-box hidden">
+          <div class="submit-score-header">
+            連続クリア記録: <strong id="submit-streak-count">0</strong> 回
+          </div>
+          <div class="submit-score-form">
+            <input
+              id="player-name-input"
+              type="text"
+              maxlength="20"
+              placeholder="サモナー名を入力"
+              autocomplete="nickname"
+            />
+            <button id="submit-score-btn" class="secondary-btn">ランキング登録</button>
+          </div>
+          <div id="submit-feedback" class="submit-feedback hidden"></div>
+        </div>
+
         <div class="difficulty-row">
           <span class="diff-label">難易度:</span>
           <button class="diff-btn" data-diff="normal">Normal</button>
@@ -125,6 +144,62 @@
     <!-- Live Status Toast during round -->
     <div id="status-banner" class="status-banner hidden">
       <span id="status-text">マルファイトがこちらを見ている…</span>
+    </div>
+
+    <!-- Leaderboard Modal -->
+    <div id="leaderboard-modal" class="overlay">
+      <div class="overlay-card leaderboard-card">
+        <div class="modal-header">
+          <div>
+            <div class="overlay-badge">LEADERBOARD • STREAK</div>
+            <h2 class="modal-title">連続クリア数ランキング</h2>
+          </div>
+          <button id="close-leaderboard-btn" class="close-btn" title="閉じる">✕</button>
+        </div>
+
+        <div id="backend-status" class="backend-status">接続確認中…</div>
+
+        <div class="lb-tabs">
+          <button class="lb-tab active" data-lb-diff="all">すべて</button>
+          <button class="lb-tab" data-lb-diff="ranked">Ranked</button>
+          <button class="lb-tab" data-lb-diff="normal">Normal</button>
+          <button class="lb-tab" data-lb-diff="challenger">Challenger</button>
+        </div>
+
+        <div class="lb-table-wrap">
+          <table class="lb-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>サモナー名</th>
+                <th>連続回避</th>
+                <th>最速反応</th>
+                <th>難易度</th>
+              </tr>
+            </thead>
+            <tbody id="lb-tbody">
+              <tr>
+                <td colspan="5" class="lb-empty">読み込み中…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="api-settings">
+          <summary>バックエンドAPI接続設定（GitHub Pages連携用）</summary>
+          <div class="api-settings-body">
+            <input
+              id="api-url-input"
+              type="url"
+              placeholder="例: https://your-backend.onrender.com"
+            />
+            <button id="save-api-url-btn" class="secondary-btn">保存</button>
+          </div>
+          <p class="api-settings-hint">
+            未設定時は同一サーバー（<code>/api</code>）に接続し、接続できない場合はローカル保存を使用します。
+          </p>
+        </details>
+      </div>
     </div>
   </div>
 
