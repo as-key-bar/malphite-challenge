@@ -1581,12 +1581,15 @@
           activeSubmittableRun = null;
         }
 
+        const diffLabel = DIFFICULTIES[data.entry?.difficulty || difficulty]?.label || difficulty;
+        const rankText = `${diffLabel} 現在の順位: ${data.rank ?? '-'}位`;
+
         if (data.isNewRecord) {
           submitFeedbackEl.textContent = isAuto
-            ? `✅ 自動登録完了！（現在の順位: ${data.rank ?? '-'}位）`
-            : `✅ 登録完了！（現在の順位: ${data.rank ?? '-'}位）`;
+            ? `✅ 自動登録完了！（${rankText}）`
+            : `✅ 登録完了！（${rankText}）`;
         } else {
-          submitFeedbackEl.textContent = `✅ 過去の最高記録（${data.entry.streak}連続）が上回っているため維持されました！`;
+          submitFeedbackEl.textContent = `✅ 過去の最高記録（${data.entry.streak}連続 / ${rankText}）を維持しました！`;
         }
         return;
       } catch (err) {
@@ -1618,12 +1621,19 @@
     } else {
       local.push({ ...payload, updatedAt: now });
     }
-    writeLocalLeaderboard(sortLeaderboardEntries(local));
+    const sortedLocal = sortLeaderboardEntries(local);
+    writeLocalLeaderboard(sortedLocal);
+    const localDiffEntries = sortedLocal.filter((e) => e.difficulty === difficulty);
+    const localRank =
+      localDiffEntries.findIndex((e) => e.name.toLowerCase() === name.toLowerCase()) + 1;
+    const localDiffLabel = DIFFICULTIES[difficulty]?.label || difficulty;
+    const localRankText = `${localDiffLabel} 現在の順位: ${localRank > 0 ? localRank : '-'}位`;
+
     submitFeedbackEl.textContent = localNewRecord
       ? isAuto
-        ? '💾 ローカルランキングに最高記録を自動保存しました'
-        : '💾 ローカルランキングに保存しました（バックエンド未接続）'
-      : `💾 ローカルの最高記録（${local[idx].streak}連続）が維持されました`;
+        ? `💾 ローカルランキングに自動保存しました（${localRankText}）`
+        : `💾 ローカルランキングに保存しました（${localRankText}）`
+      : `💾 ローカルの最高記録（${local[idx].streak}連続 / ${localRankText}）を維持しました`;
   }
 
   function openLeaderboard(initialDiff) {

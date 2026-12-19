@@ -424,16 +424,18 @@ async function handleApi(req, res, urlObj) {
     const trimmed = sortEntries(entries).slice(0, MAX_ENTRIES);
     await writeLeaderboard(trimmed);
 
+    const diffEntries = trimmed.filter((e) => e.difficulty === difficulty);
     const rank =
-      trimmed.findIndex(
-        (e) => e.name.toLowerCase() === savedEntry.name.toLowerCase() && e.difficulty === difficulty
+      diffEntries.findIndex(
+        (e) => e.name.toLowerCase() === savedEntry.name.toLowerCase()
       ) + 1;
 
     sendJson(res, 200, {
       entry: savedEntry,
       rank: rank > 0 ? rank : null,
+      totalInDifficulty: diffEntries.length,
       isNewRecord,
-      entries: trimmed.slice(0, 20),
+      entries: diffEntries.slice(0, 20),
     });
     return;
   }
