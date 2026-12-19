@@ -6,8 +6,13 @@ const crypto = require('crypto');
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const ROOT_DIR = __dirname;
-const DATA_DIR = path.join(ROOT_DIR, 'data');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT_DIR, 'data');
 const DB_FILE = path.join(DATA_DIR, 'leaderboard.json');
+
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+const UPSTASH_KEY = (process.env.LEADERBOARD_KEY || 'malphite:leaderboard').trim();
+const UPSTASH_ENABLED = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
 
 const VALID_DIFFICULTIES = new Set(['normal', 'ranked', 'challenger']);
 const MAX_ENTRIES = 200;
@@ -38,7 +43,34 @@ function ensureStorage() {
   }
 }
 
-function readLeaderboard() {
+async function upstashCommand(commandArray) {
+  const res = await fetch(UPSTASH_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${UPSTASH_TOKEN}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(commandArray),
+  });
+  if (!res.ok) {
+    throw new Error(`Upstash REST error: ${res.status}`);
+  }
+  return res.json();
+}
+
+async function readLeaderboard() {
+  if (UPSTASH_ENABLED) {
+    try {
+      const data = await upstashCommand(['GET', UPSTASH_KEY]);
+      if (!data || !data.result) return [];
+      const parsed = JSON.parse(data.result);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (err) {
+      console.error('Failed to read from Upstash:', err.message);
+      return [];
+    }
+  }
+
   ensureStorage();
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
@@ -49,7 +81,12 @@ function readLeaderboard() {
   }
 }
 
-function writeLeaderboard(entries) {
+async function writeLeaderboard(entries) {
+  if (UPSTASH_ENABLED) {
+    await upstashCommand(['SET', UPSTASH_KEY, JSON.stringify(entries)]);
+    return;
+  }
+
   ensureStorage();
   const tmpFile = `${DB_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(entries, null, 2), 'utf8');
@@ -169,7 +206,11 @@ async function handleApi(req, res, urlObj) {
   const clientIp = getClientIp(req);
 
   if (urlObj.pathname === '/api/health' && req.method === 'GET') {
-    sendJson(res, 200, { ok: true, timestamp: new Date().toISOString() });
+    sendJson(res, 200, {
+      ok: true,
+      storage: UPSTASH_ENABLED ? 'upstash-redis' : 'local-file',
+      timestamp: new Date().toISOString(),
+    });
     return;
   }
 
@@ -178,7 +219,7 @@ async function handleApi(req, res, urlObj) {
     const limitParam = Number(urlObj.searchParams.get('limit')) || 20;
     const limit = Math.max(1, Math.min(100, limitParam));
 
-    let entries = readLeaderboard();
+    let entries = await readLeaderboard();
     if (diff && diff !== 'all' && VALID_DIFFICULTIES.has(diff)) {
       entries = entries.filter((e) => e.difficulty === diff);
     }
@@ -341,7 +382,7 @@ async function handleApi(req, res, urlObj) {
     const bestReactionMs = run.verifiedBestMs;
     const difficulty = run.difficulty;
 
-    const entries = readLeaderboard();
+    const entries = await readLeaderboard();
     const nowIso = new Date().toISOString();
 
     const existingIdx = entries.findIndex(
@@ -381,7 +422,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     const trimmed = sortEntries(entries).slice(0, MAX_ENTRIES);
-    writeLeaderboard(trimmed);
+    await writeLeaderboard(trimmed);
 
     const rank =
       trimmed.findIndex(
