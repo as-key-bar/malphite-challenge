@@ -26,6 +26,8 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
@@ -481,6 +483,17 @@ function serveStatic(req, res, urlObj) {
     }
     const ext = path.extname(filePath).toLowerCase();
     res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+
+    // Resolve OGP image URL dynamically to absolute URL for social crawlers (X, Discord, LINE)
+    if (reqPath === '/index.html' && req.headers.host) {
+      const protoHeader = req.headers['x-forwarded-proto'];
+      const proto = typeof protoHeader === 'string' ? protoHeader.split(',')[0].trim() : 'http';
+      const absoluteOgpUrl = `${proto}://${req.headers.host}/ogp.jpg`;
+      const html = data.toString('utf8').replaceAll('content="/ogp.jpg"', `content="${absoluteOgpUrl}"`);
+      res.end(html);
+      return;
+    }
+
     res.end(data);
   });
 }
