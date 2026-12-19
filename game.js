@@ -1669,6 +1669,28 @@
     mouse.active = true;
   });
 
+  // Mouse side buttons (Mouse4 / Mouse5: button 3 / 4)
+  window.addEventListener('mousedown', (e) => {
+    if (e.button === 3 || e.button === 4) {
+      e.preventDefault();
+      if (!leaderboardModal.classList.contains('visible')) {
+        triggerFlash();
+      }
+    }
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 3 || e.button === 4) {
+      e.preventDefault();
+    }
+  });
+
+  window.addEventListener('auxclick', (e) => {
+    if (e.button === 3 || e.button === 4) {
+      e.preventDefault();
+    }
+  });
+
   btnFlashD.addEventListener('click', triggerFlash);
   btnFlashF.addEventListener('click', triggerFlash);
   startBtn.addEventListener('click', startRound);
