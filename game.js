@@ -1576,14 +1576,10 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || '登録に失敗しました');
 
-        // Run token is consumed; reset so next round starts a fresh run
-        if (activeRun === runObj) {
-          activeRun = null;
-          streak = 0;
-          runBestMs = null;
-          statStreakEl.textContent = '0';
+        // Keep activeRun & streak intact if the player is still in an ongoing winning streak
+        if (activeRun !== runObj) {
+          activeSubmittableRun = null;
         }
-        activeSubmittableRun = null;
 
         if (data.isNewRecord) {
           submitFeedbackEl.textContent = isAuto

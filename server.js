@@ -219,6 +219,7 @@ async function handleApi(req, res, urlObj) {
       verifiedStreak: 0,
       verifiedBestMs: null,
       seq: 0,
+      submittedSeq: 0,
       finished: false,
     });
 
@@ -318,7 +319,7 @@ async function handleApi(req, res, urlObj) {
       sendJson(res, 403, { error: '正規のゲームセッションが確認できませんでした。' });
       return;
     }
-    if (run.finished) {
+    if (run.finished || run.seq <= run.submittedSeq) {
       sendJson(res, 403, { error: 'この記録はすでに登録済みです（リプレイ防止）。' });
       return;
     }
@@ -333,8 +334,8 @@ async function handleApi(req, res, urlObj) {
       return;
     }
 
-    // Consume run token to prevent replay attacks
-    run.finished = true;
+    // Record submitted seq to prevent duplicate replay of the same streak while allowing continued play
+    run.submittedSeq = run.seq;
 
     const streak = run.verifiedStreak;
     const bestReactionMs = run.verifiedBestMs;
