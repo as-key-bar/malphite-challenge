@@ -37,13 +37,7 @@
   const backendStatusEl = document.getElementById('backend-status');
   const lbTabs = document.querySelectorAll('.lb-tab');
   const lbTbody = document.getElementById('lb-tbody');
-  const apiUrlInput = document.getElementById('api-url-input');
-  const saveApiUrlBtn = document.getElementById('save-api-url-btn');
 
-  // Set your deployed backend URL here when hosting frontend on GitHub Pages
-  // e.g. 'https://malphite-challenge-api.onrender.com'
-  const DEFAULT_API_URL = '';
-  const STORAGE_API_KEY = 'malphite_api_url';
   const STORAGE_NAME_KEY = 'malphite_player_name';
   const STORAGE_AUTO_SUBMIT_KEY = 'malphite_auto_submit';
   const STORAGE_LOCAL_LB_KEY = 'malphite_local_leaderboard';
@@ -1350,10 +1344,7 @@
 
   // Leaderboard API helpers
   function getApiBaseUrl() {
-    const custom = (localStorage.getItem(STORAGE_API_KEY) || '').trim().replace(/\/+$/, '');
-    if (custom) return custom;
-    if (DEFAULT_API_URL) return DEFAULT_API_URL.replace(/\/+$/, '');
-    if (window.location.protocol === 'file:' || window.location.hostname.endsWith('github.io')) {
+    if (window.location.protocol === 'file:') {
       return null;
     }
     return '';
@@ -1643,7 +1634,6 @@
         t.classList.toggle('active', t.dataset.lbDiff === activeLbDifficulty);
       });
     }
-    apiUrlInput.value = localStorage.getItem(STORAGE_API_KEY) || '';
     leaderboardModal.classList.add('visible');
     fetchLeaderboard(activeLbDifficulty);
   }
@@ -1698,16 +1688,6 @@
       activeLbDifficulty = tab.dataset.lbDiff;
       fetchLeaderboard(activeLbDifficulty);
     });
-  });
-
-  saveApiUrlBtn.addEventListener('click', () => {
-    const val = apiUrlInput.value.trim().replace(/\/+$/, '');
-    if (val) {
-      localStorage.setItem(STORAGE_API_KEY, val);
-    } else {
-      localStorage.removeItem(STORAGE_API_KEY);
-    }
-    fetchLeaderboard(activeLbDifficulty);
   });
 
   diffBtns.forEach((btn) => {

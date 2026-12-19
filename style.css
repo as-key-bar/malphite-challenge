@@ -582,8 +582,7 @@ kbd {
   gap: 8px;
 }
 
-.submit-score-form input,
-.api-settings-body input {
+.submit-score-form input {
   flex: 1;
   min-width: 0;
   padding: 8px 10px;
@@ -596,8 +595,7 @@ kbd {
   user-select: text;
 }
 
-.submit-score-form input:focus,
-.api-settings-body input:focus {
+.submit-score-form input:focus {
   border-color: #c8aa6e;
 }
 
@@ -777,28 +775,4 @@ kbd {
   text-align: center;
   color: #8c8779;
   padding: 20px !important;
-}
-
-.api-settings {
-  margin-top: 12px;
-  font-size: 12px;
-  color: #a09b8c;
-}
-
-.api-settings summary {
-  cursor: pointer;
-  color: #c8aa6e;
-  font-weight: 700;
-}
-
-.api-settings-body {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.api-settings-hint {
-  margin-top: 6px;
-  font-size: 11px;
-  color: #8c8779;
 }
