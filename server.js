@@ -60,15 +60,13 @@ async function upstashCommand(commandArray) {
 
 async function readLeaderboard() {
   if (UPSTASH_ENABLED) {
-    try {
-      const data = await upstashCommand(['GET', UPSTASH_KEY]);
-      if (!data || !data.result) return [];
-      const parsed = JSON.parse(data.result);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (err) {
-      console.error('Failed to read from Upstash:', err.message);
-      return [];
+    const data = await upstashCommand(['GET', UPSTASH_KEY]);
+    if (!data || data.result === null || data.result === undefined) return [];
+    const parsed = JSON.parse(data.result);
+    if (!Array.isArray(parsed)) {
+      throw new Error('Invalid leaderboard data format in Upstash');
     }
+    return parsed;
   }
 
   ensureStorage();
@@ -219,7 +217,15 @@ async function handleApi(req, res, urlObj) {
     const limitParam = Number(urlObj.searchParams.get('limit')) || 20;
     const limit = Math.max(1, Math.min(100, limitParam));
 
-    let entries = await readLeaderboard();
+    let entries;
+    try {
+      entries = await readLeaderboard();
+    } catch (err) {
+      console.error('Leaderboard read failed:', err.message);
+      sendJson(res, 503, { error: 'ランキングデータの取得に失敗しました。' });
+      return;
+    }
+
     if (diff && diff !== 'all' && VALID_DIFFICULTIES.has(diff)) {
       entries = entries.filter((e) => e.difficulty === diff);
     }
@@ -382,7 +388,14 @@ async function handleApi(req, res, urlObj) {
     const bestReactionMs = run.verifiedBestMs;
     const difficulty = run.difficulty;
 
-    const entries = await readLeaderboard();
+    let entries;
+    try {
+      entries = await readLeaderboard();
+    } catch (err) {
+      console.error('Leaderboard read failed before submit:', err.message);
+      sendJson(res, 503, { error: 'ランキングDBへの接続に失敗しました。時間をおいて再試行してください。' });
+      return;
+    }
     const nowIso = new Date().toISOString();
 
     const existingIdx = entries.findIndex(
@@ -422,7 +435,13 @@ async function handleApi(req, res, urlObj) {
     }
 
     const trimmed = sortEntries(entries).slice(0, MAX_ENTRIES);
-    await writeLeaderboard(trimmed);
+    try {
+      await writeLeaderboard(trimmed);
+    } catch (err) {
+      console.error('Leaderboard write failed:', err.message);
+      sendJson(res, 503, { error: 'ランキングの保存に失敗しました。' });
+      return;
+    }
 
     const diffEntries = trimmed.filter((e) => e.difficulty === difficulty);
     const rank =
@@ -475,7 +494,16 @@ const server = http.createServer((req, res) => {
   }
 });
 
-ensureStorage();
+if (!UPSTASH_ENABLED) {
+  ensureStorage();
+}
 server.listen(PORT, HOST, () => {
-  console.log(`Malphite R Challenge server listening on http://${HOST}:${PORT}`);
+  const storageMode = UPSTASH_ENABLED ? 'upstash-redis' : 'local-file';
+  console.log(`Malphite R Challenge server listening on http://${HOST}:${PORT} (storage: ${storageMode})`);
+  if (!UPSTASH_ENABLED && (process.env.RENDER || process.env.NODE_ENV === 'production')) {
+    console.warn(
+      '[WARN] UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN are not set. ' +
+        'Leaderboard is using ephemeral local-file storage and will reset on redeploy.'
+    );
+  }
 });

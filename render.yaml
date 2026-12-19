@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: malphite-r-dodge-challenge
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: LEADERBOARD_KEY
+        value: malphite:leaderboard
