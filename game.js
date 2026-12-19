@@ -49,11 +49,11 @@
   const hudHpFill = document.getElementById('hud-hp-fill');
   const hudHpText = document.getElementById('hud-hp-text');
 
-  // Difficulty settings (Malphite R speed in px/sec)
+  // Difficulty settings (calibrated to Full HD 1920x1080 baseline: 302px - 464px)
   const DIFFICULTIES = {
-    normal: { speed: 1050, label: 'Normal' },
-    ranked: { speed: 1500, label: 'Ranked' },
-    challenger: { speed: 2050, label: 'Challenger' },
+    normal: { minTravelMs: 290, maxTravelMs: 320, label: 'Normal' },
+    ranked: { minTravelMs: 200, maxTravelMs: 240, label: 'Ranked' },
+    challenger: { minTravelMs: 150, maxTravelMs: 200, label: 'Challenger' },
   };
 
   const WIN_JOKES = [
@@ -517,14 +517,15 @@
 
   // Spawn Malphite at a random safe distance around Ashe
   function spawnMalphite() {
-    const minDist = Math.min(width, height) * 0.28;
-    const maxDist = Math.min(width, height) * 0.43;
-    const marginX = 70;
-    const marginTop = 75;
-    const marginBottom = 145; // Avoid bottom HUD
+    const isMobile = width <= 640;
+    const minDist = Math.min(width, height) * (isMobile ? 0.25 : 0.28);
+    const maxDist = Math.min(width, height) * (isMobile ? 0.42 : 0.43);
+    const marginX = isMobile ? 42 : 70;
+    const marginTop = isMobile ? 105 : 75;
+    const marginBottom = isMobile ? 115 : 145; // Avoid bottom HUD
 
-    let mx = ashe.x + 220;
-    let my = ashe.y - 160;
+    let mx = ashe.x + Math.min(220, width * 0.35);
+    let my = ashe.y - Math.min(160, height * 0.22);
 
     for (let attempt = 0; attempt < 30; attempt++) {
       const angle = Math.random() * Math.PI * 2;
@@ -543,6 +544,10 @@
         break;
       }
     }
+
+    const actualDist = Math.hypot(mx - ashe.x, my - ashe.y);
+    const denom = Math.max(1, maxDist - minDist);
+    malphite.distRatio = Math.max(0, Math.min(1, (actualDist - minDist) / denom));
 
     malphite.x = mx;
     malphite.y = my;
@@ -591,7 +596,7 @@
 
     overlay.classList.remove('visible');
     statusBanner.classList.remove('hidden');
-    statusText.textContent = 'マルファイトがこちらを睨んでいる… (F / D でフラッシュ待機)';
+    statusText.textContent = 'マルファイトがこちらを睨んでいる… (F / D / 画面タップで待機)';
 
     // Random timing within 5 seconds (0.9s to 4.9s)
     ultDelayMs = 900 + Math.random() * 4000;
@@ -645,13 +650,16 @@
       dirAngle = perp;
     }
 
-    const flashDist = 170;
+    const flashDist = Math.min(170, Math.max(115, Math.min(width, height) * 0.34));
     let newX = oldX + Math.cos(dirAngle) * flashDist;
     let newY = oldY + Math.sin(dirAngle) * flashDist;
 
     // Clamp inside playable viewport
-    newX = Math.max(45, Math.min(width - 45, newX));
-    newY = Math.max(55, Math.min(height - 135, newY));
+    const clampMarginX = width <= 640 ? 32 : 45;
+    const clampTop = width <= 640 ? 96 : 55;
+    const clampBottom = width <= 640 ? 105 : 135;
+    newX = Math.max(clampMarginX, Math.min(width - clampMarginX, newX));
+    newY = Math.max(clampTop, Math.min(height - clampBottom, newY));
 
     ashe.x = newX;
     ashe.y = newY;
@@ -747,9 +755,11 @@
     malphite.targetY = ashe.y;
     malphite.angle = Math.atan2(malphite.targetY - malphite.startY, malphite.targetX - malphite.startX);
 
-    const dist = Math.hypot(malphite.targetX - malphite.startX, malphite.targetY - malphite.startY);
-    const speed = DIFFICULTIES[difficulty].speed;
-    malphite.durationMs = Math.max(150, (dist / speed) * 1000);
+    const diffCfg = DIFFICULTIES[difficulty] || DIFFICULTIES.ranked;
+    const ratio = typeof malphite.distRatio === 'number' ? malphite.distRatio : 0.5;
+    malphite.durationMs = Math.round(
+      diffCfg.minTravelMs + ratio * (diffCfg.maxTravelMs - diffCfg.minTravelMs)
+    );
     malphite.progress = 0;
 
     ultCastTime = performance.now();
@@ -1667,6 +1677,18 @@
     mouse.x = e.clientX;
     mouse.y = e.clientY;
     mouse.active = true;
+  });
+
+  // Touch / Pen tap anywhere on canvas to Flash toward tap position
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      e.preventDefault();
+      if (leaderboardModal.classList.contains('visible')) return;
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+      mouse.active = true;
+      triggerFlash();
+    }
   });
 
   // Mouse side buttons (Mouse4 / Mouse5: button 3 / 4)
